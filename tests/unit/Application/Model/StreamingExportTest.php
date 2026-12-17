@@ -22,11 +22,12 @@ use D3\DataWizard\Application\Model\ExportRenderer\Pretty;
 use D3\DataWizard\Application\Model\ExportRenderer\SpreadsheetCsv;
 
 use D3\DataWizard\Application\Model\Exceptions\TaskException;
+use D3\DataWizard\Application\Model\Exceptions\InputUnvalidException;
+use FormManager\Inputs\Number;
 use D3\DataWizard\Application\Model\Exceptions\RenderException;
 use D3\DataWizard\Application\Model\Exceptions\ExportFileException;
 use D3\DataWizard\Application\Model\StreamDownload;
 use D3\DataWizard\Application\Model\ExportRenderer\Csv;
-use D3\DataWizard\Application\Model\ExportRenderer\RendererBridge;
 use D3\DataWizard\tests\tools\d3TestExport;
 use D3\ModCfg\Tests\unit\d3ModCfgUnitTestCase;
 use D3\ModCfg\Application\Model\d3filesystem;
@@ -36,16 +37,201 @@ use OxidEsales\Eshop\Core\UtilsObject;
 use OxidEsales\Eshop\Core\Language;
 use OxidEsales\Eshop\Core\Registry;
 
-/**
- * @coversNothing
- */
 class StreamingExportTest extends d3ModCfgUnitTestCase
 {
+    /**
+     * @dataProvider invalidInputTargets
+     * @covers \D3\DataWizard\Application\Model\ExportBase::run
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeContentToStream
+     * @covers \D3\DataWizard\Application\Model\ExportBase::validateFormElements
+     */
+    public function testInvalidInputStopsExportBeforeDataAccess(string $target): void
+    {
+        $methods = ['getQuery', 'getConnection', 'getRenderer', 'executeExport'];
+        if ($target === 'buffered-stream') {
+            $methods[] = 'getContent';
+        }
+        $export = $this->getMockBuilder(d3TestExport::class)->onlyMethods($methods)->getMock();
+        foreach ($methods as $method) {
+            $export->expects($this->never())->method($method);
+        }
+        $field = new Number(null, ['required' => true, 'min' => 1, 'max' => 10]);
+        $field->setValue(20)->setErrorMessages(['Invalid value']);
+        $export->registerFormElement($field);
+        $stream = fopen('php://temp', 'w+');
+        try {
+            try {
+                if ($target === 'file') {
+                    $export->run('JSON', '/unused');
+                } else {
+                    $export->writeContentToStream($stream, 'JSON');
+                }
+                $this->fail('Invalid input must stop the export.');
+            } catch (InputUnvalidException $exception) {
+                $this->assertSame($export, $exception->task);
+                rewind($stream);
+                $this->assertSame('', stream_get_contents($stream));
+            }
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    public function invalidInputTargets(): array
+    {
+        return [['file'], ['stream'], ['buffered-stream']];
+    }
+
+    /**
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeContentToStream
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeStreamingRows
+     * @covers \D3\DataWizard\Application\Model\ExportBase::getStreamingRenderer
+     * @covers \D3\DataWizard\Application\Model\ExportBase::validateExportQuery
+     */
+    public function testContentStreamReadsRowsIndividually(): void
+    {
+        $result = $this->createMock(Result::class);
+        $result->expects($this->exactly(3))->method('fetchAssociative')
+            ->willReturnOnConsecutiveCalls(['value' => 'one'], ['value' => 'two'], false);
+        $result->expects($this->never())->method('fetchAllAssociative');
+        $result->expects($this->once())->method('free');
+        $connection = $this->getMockBuilder(Connection::class)->disableOriginalConstructor()
+            ->onlyMethods(['executeQuery'])->getMock();
+        $connection->method('executeQuery')->willReturn($result);
+        $export = $this->getMockBuilder(d3TestExport::class)
+            ->onlyMethods(['getQuery', 'getConnection'])->getMock();
+        $export->method('getQuery')->willReturn(['SELECT 1', []]);
+        $export->method('getConnection')->willReturn($connection);
+        $field = new Number(null, ['required' => true, 'min' => 1, 'max' => 10]);
+        $field->setValue(5);
+        $export->registerFormElement($field);
+        $stream = fopen('php://temp', 'w+');
+        try {
+            $export->writeContentToStream($stream, Json::FORMAT);
+            rewind($stream);
+            $expected = $export->getRendererBridge()->getRenderer(Json::FORMAT)
+                ->getContent([['value' => 'one'], ['value' => 'two']], ['value']);
+            $this->assertSame($expected, stream_get_contents($stream));
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeContentToStream
+     * @covers \D3\DataWizard\Application\Model\ExportBase::getStreamingRenderer
+     */
+    public function testContentStreamPreservesOverriddenContent(): void
+    {
+        $export = $this->getMockBuilder(d3TestExport::class)->onlyMethods(['getContent'])->getMock();
+        $export->expects($this->once())->method('getContent')->with('CSV')->willReturn('custom content');
+        $stream = fopen('php://temp', 'w+');
+        try {
+            $export->writeContentToStream($stream, 'CSV');
+            rewind($stream);
+            $this->assertSame('custom content', stream_get_contents($stream));
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeContentToStream
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeStreamingRows
+     * @covers \D3\DataWizard\Application\Model\ExportBase::getStreamingRenderer
+     * @covers \D3\DataWizard\Application\Model\ExportBase::validateExportQuery
+     */
+    public function testContentStreamRejectsEmptyResultAndReleasesIt(): void
+    {
+        $result = $this->createMock(Result::class);
+        $result->expects($this->once())->method('fetchAssociative')->willReturn(false);
+        $result->expects($this->once())->method('free');
+        $connection = $this->getMockBuilder(Connection::class)->disableOriginalConstructor()
+            ->onlyMethods(['executeQuery'])->getMock();
+        $connection->method('executeQuery')->willReturn($result);
+        $export = $this->getMockBuilder(d3TestExport::class)
+            ->onlyMethods(['getQuery', 'getConnection'])->getMock();
+        $export->method('getQuery')->willReturn(['SELECT 1', []]);
+        $export->method('getConnection')->willReturn($connection);
+        $stream = fopen('php://temp', 'w+');
+        try {
+            $this->expectException(TaskException::class);
+            $export->writeContentToStream($stream, Json::FORMAT);
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeContentToStream
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeStreamingRows
+     * @covers \D3\DataWizard\Application\Model\ExportBase::getStreamingRenderer
+     * @covers \D3\DataWizard\Application\Model\ExportBase::validateExportQuery
+     */
+    public function testContentStreamAllowsEmptyResultWhenRequested(): void
+    {
+        $result = $this->createMock(Result::class);
+        $result->expects($this->once())->method('fetchAssociative')->willReturn(false);
+        $result->expects($this->once())->method('free');
+        $connection = $this->getMockBuilder(Connection::class)->disableOriginalConstructor()
+            ->onlyMethods(['executeQuery'])->getMock();
+        $connection->expects($this->once())->method('executeQuery')->with('SELECT 1', [])->willReturn($result);
+
+        $renderer = $this->getMockBuilder(Csv::class)->onlyMethods(['writeContent'])->getMock();
+        $renderer->expects($this->once())->method('writeContent')->with($this->anything(), [], []);
+        $export = $this->getMockBuilder(d3TestExport::class)
+            ->onlyMethods(['getQuery', 'getConnection', 'getRenderer'])->getMock();
+        $export->method('getQuery')->willReturn(['SELECT 1', []]);
+        $export->method('getConnection')->willReturn($connection);
+        $export->method('getRenderer')->with(Csv::FORMAT)->willReturn($renderer);
+
+        $stream = fopen('php://temp', 'w+');
+        try {
+            $export->writeContentToStream($stream, Csv::FORMAT, true);
+            rewind($stream);
+            $this->assertSame('', stream_get_contents($stream));
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeContentToStream
+     * @covers \D3\DataWizard\Application\Model\ExportBase::getStreamingRenderer
+     * @covers \D3\DataWizard\Application\Model\ExportBase::getExportData
+     * @covers \D3\DataWizard\Application\Model\ExportBase::validateExportQuery
+     */
+    public function testAllowEmptyOptionIsResetAfterBufferedStreamOutput(): void
+    {
+        $result = $this->createMock(Result::class);
+        $result->expects($this->once())->method('fetchAllAssociative')->willReturn([]);
+        $connection = $this->getMockBuilder(Connection::class)->disableOriginalConstructor()
+            ->onlyMethods(['executeQuery'])->getMock();
+        $connection->expects($this->once())->method('executeQuery')->with('SELECT 1', [])->willReturn($result);
+        $export = $this->getMockBuilder(d3TestExport::class)
+            ->onlyMethods(['getContent', 'getConnection'])->getMock();
+        $export->expects($this->once())->method('getContent')->with('JSON')->willReturn('buffered content');
+        $export->method('getConnection')->willReturn($connection);
+
+        $stream = fopen('php://temp', 'w+');
+        try {
+            $export->writeContentToStream($stream, 'JSON', true);
+            rewind($stream);
+            $this->assertSame('buffered content', stream_get_contents($stream));
+
+            $this->expectException(TaskException::class);
+            $export->getExportData(['SELECT 1', []]);
+        } finally {
+            fclose($stream);
+        }
+    }
+
     /**
      * @dataProvider streamingFormats
      * @covers \D3\DataWizard\Application\Model\ExportBase::executeExport
      * @covers \D3\DataWizard\Application\Model\ExportBase::getStreamingRenderer
      * @covers \D3\DataWizard\Application\Model\ExportBase::executeStreamingExport
+     * @covers \D3\DataWizard\Application\Model\ExportBase::writeStreamingRows
      * @covers \D3\DataWizard\Application\Model\ExportBase::saveExportStream
      * @covers \D3\DataWizard\Application\Model\ExportBase::validateExportQuery
      * @covers \D3\DataWizard\Application\Model\ExportRenderer\Csv::writeContent

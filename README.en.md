@@ -59,11 +59,11 @@ The following notes are intended for developers.
 
 The built-in `CSV`, `CSV_SPREADSHEET` and `JSON` formats process rows incrementally for normal file and browser exports, using a temporary file. Custom renderers implementing `StreamingRendererInterface` can also use this path. For compatibility, an export that overrides `getContent`, `getExportData`, `renderContent`, `getDownload`, or `saveExportFile` uses the regular buffered path instead. `Pretty` and direct `getContent()` calls also use that path. The database driver may still buffer results when streaming. Programmatic calls default to raw CSV.
 
-For custom tasks, extend the `D3\DataWizard\Application\Model\Configuration` registry through the OXID module chain and register instances using `registerExport()` or `registerAction()`. Implementations extend `ExportBase` or `ActionBase`; SQL-based tasks return `[SQL, parameters]` from `getQuery()`. Bind input values as parameters and validate them server-side. The preview calls `getQuery()` directly and does not perform the normal form validation in `run()`.
+Register custom tasks in `services.yaml` with the tag `d3.datawizard.export` or `d3.datawizard.action`. Implementations extend `ExportBase` or `ActionBase`; SQL-based tasks return `[SQL, parameters]` from `getQuery()`. Bind input values as parameters and validate them server-side. The preview calls `getQuery()` directly and does not perform the normal form validation in `run()`.
 
 A task without SQL can override `hasQuery()` to return `false` and hide the preview. `getQuery()` remains part of the contract and can return `['', []]`; the implementation must also provide data or execution without SQL. An export can override `getExportData()` for this purpose, which selects the buffered path. See `d3/datawizardtasks` for examples and a detailed integration guide.
 
-Register additional export formats through an OXID extension of `ExportRenderer\RendererBridge::getRendererList()` and implement `RendererInterface`. For incremental output, the renderer also implements `StreamingRendererInterface`; the caller owns and closes the stream passed to it.
+Register additional export formats as services tagged `d3.datawizard.renderer` and implement `RendererInterface`. For incremental output, the renderer also implements `StreamingRendererInterface`; the caller owns and closes the stream passed to it.
 
 For programmatic exports to a target directory, the completed file is published atomically using a hard link without overwriting existing files. The target directory must support hard links and have space for the temporary file. An abrupt process termination may leave `.d3export_*.tmp` files behind; temporary files that are no longer in use can be removed.
 

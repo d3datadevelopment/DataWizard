@@ -6,6 +6,20 @@ The project uses four-part release numbers.
 
 ## [Unreleased]
 
+## [3.2.0.0](https://git.d3data.de/D3Public/DataWizard/compare/3.1.0.0...3.2.0.0) - 2026-11-24
+
+### Added
+- Support for OXID eShop 7.6
+- Stream export results incrementally to output streams for supported renderers.
+- Allow exports to succeed with empty results when explicitly enabled.
+
+### Changed
+- Validate form inputs consistently before file and stream exports.
+- Update documentation for streaming and empty-result exports.
+
+### Fixed
+- Handle tasks without SQL queries and report unavailable export queries correctly.
+
 ## [3.1.0.0](https://git.d3data.de/D3Public/DataWizard/compare/3.0.0.0...3.1.0.0) - 2026-11-06
 
 ### Added

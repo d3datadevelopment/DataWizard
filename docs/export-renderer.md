@@ -74,10 +74,9 @@ der Service-Konfiguration neu aufgebaut sein.
   und `JSON`.
 - Die Kennung erscheint in der Formatauswahl und wird für den Lookup verwendet;
   die sichtbare Bezeichnung stammt aus `getTitleTranslationId()`.
-- Eigene Renderer werden derzeit über `getContent()` ausgeführt. Auch eine
-  Implementierung von `StreamingRendererInterface` aktiviert für eigene Renderer
-  noch kein Streaming: Der Exportpfad beschränkt dieses aktuell auf die eingebauten
-  Renderer-Klassen. Große Exporte können daher viel Speicher benötigen.
+- Eigene Renderer mit `StreamingRendererInterface` können Daten zeilenweise verarbeiten.
+  Überschreibt der Export `getContent`, `getExportData`, `renderContent`,
+  `getDownload` oder `saveExportFile`, bleibt die Ausgabe gepuffert.
 
 Die Registry ist über `RendererBridgeInterface` erreichbar. Ein unbekanntes Format
 führt bei `getRenderer()` zu einer `NoSuitableRendererException`.
