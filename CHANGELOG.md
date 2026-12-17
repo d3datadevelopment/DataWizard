@@ -6,6 +6,16 @@ The project uses four-part release numbers.
 
 ## [Unreleased]
 
+## [4.0.0.0](https://git.d3data.de/D3Public/DataWizard/compare/3.2.0.0...4.0.0.0) - 2026-12-17
+
+### Changed
+- Register [actions and exports](docs/tasks.md) as tagged services. Replace class-based hashes with stable task IDs and specify a group for each task.
+- Register [export renderers](docs/export-renderer.md) with the `d3.datawizard.renderer` tag. Implement `getFormat()` and use the renderer's `FORMAT` constant in place of the former format constants on `RendererBridge`.
+- Rebuild the OXID container after updating service registrations.
+
+### Removed
+- Remove the deprecated `DebugException` class.
+
 ## [3.2.0.0](https://git.d3data.de/D3Public/DataWizard/compare/3.1.0.0...3.2.0.0) - 2026-11-24
 
 ### Added
