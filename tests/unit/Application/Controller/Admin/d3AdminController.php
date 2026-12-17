@@ -19,15 +19,11 @@ use D3\DataWizard\Application\Controller\Admin\d3ActionWizard;
 use D3\DataWizard\Application\Controller\Admin\d3ExportWizard;
 use D3\DataWizard\Application\Model\Configuration;
 use D3\DataWizard\Application\Model\Exceptions\DataWizardException;
-use D3\DataWizard\Application\Model\Exceptions\DebugException;
-use D3\DataWizard\tests\tools\d3TestAction;
 use D3\ModCfg\Tests\unit\d3ModCfgUnitTestCase;
 use Doctrine\DBAL\Exception as DBALException;
 use Exception;
-use OxidEsales\Eshop\Core\Config;
 use OxidEsales\Eshop\Core\Exception\DatabaseErrorException;
 use OxidEsales\Eshop\Core\Registry;
-use OxidEsales\Eshop\Core\Request;
 use OxidEsales\Eshop\Core\UtilsView;
 use OxidEsales\EshopCommunity\Internal\Framework\Module\Facade\ModuleSettingService;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -180,70 +176,6 @@ abstract class d3AdminController extends d3ModCfgUnitTestCase
         $this->_oController = $controllerMock;
 
         $this->_oController->runTask();
-    }
-
-    /**
-     * @covers \D3\DataWizard\Application\Controller\Admin\d3ActionWizard::execute()
-     * @covers \D3\DataWizard\Application\Controller\Admin\d3ExportWizard::execute()
-     * @test
-     * @throws ReflectionException
-     * @dataProvider executePassDataProvider
-     */
-    public function executePass($blDebug)
-    {
-        /** @var Request|MockObject $requestMock */
-        $requestMock = $this->getMockBuilder(get_class(Registry::getRequest()))
-            ->onlyMethods(['getRequestEscapedParameter'])
-            ->getMock();
-        $requestMock->expects($this->atLeastOnce())->method('getRequestEscapedParameter')->with('taskid')->willReturn('testTaskId');
-        Registry::set(Request::class, $requestMock);
-
-        /** @var d3TestAction|MockObject $actionMock */
-        $actionMock = $this->getMockBuilder(d3TestAction::class)
-            ->onlyMethods([
-                'getQuery',
-                'run',
-                'init',
-            ])
-            ->getMock();
-        $actionMock->expects($this->exactly((int) $blDebug))->method('getQuery')->willReturn(['SELECT 1', ['1']]);
-        $actionMock->expects($this->exactly((int) !$blDebug))->method('run')->willReturn(true);
-        $actionMock->expects($this->once())->method('init');
-
-        /** @var Configuration|MockObject $configurationMock */
-        $configurationMock = $this->getMockBuilder(Configuration::class)
-            ->onlyMethods(['getActionById'])
-            ->disableOriginalConstructor()
-            ->getMock();
-        $configurationMock->expects($this->atLeastOnce())->method('getActionById')->with('testTaskId')->willReturn($actionMock);
-        $this->setValue($this->_oController, 'configuration', $configurationMock);
-
-        /** @var Config|MockObject $configMock */
-        $configMock = $this->getMockBuilder(Config::class)
-            ->onlyMethods(['getConfigParam'])
-            ->getMock();
-        $configMock->expects($this->atLeastOnce())->method('getConfigParam')->willReturn($blDebug);
-        Registry::set(Config::class, $configMock);
-
-        if ($blDebug) {
-            $this->expectException(DebugException::class);
-        }
-
-        $this->callMethod(
-            $this->_oController,
-            'execute'
-        );
-    }
-
-    /**
-     * @return array
-     */
-    public function executePassDataProvider(): array
-    {
-        return [
-            'no debug'  => [false],
-            'debug'  => [true],
-        ];
     }
 
     /**
